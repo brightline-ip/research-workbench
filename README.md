@@ -14,9 +14,9 @@ What it does, in order:
 6. **Fix draft (optional).** A model proposes a revised version that addresses every finding. It is saved as a new checkpoint with an issue-by-issue audit and must be verified again.
 7. **Export** the report as CSV, XLSX, DOCX or PDF.
 
-> **Cost.** In the default mode every model step calls the paid OpenAI API with **your own API key**, billed to your OpenAI account. A long article can need hundreds of calls. The app enforces call-count and input-size limits (see [Configuration](#configuration)), but these are not dollar limits. Set a monthly budget in your OpenAI account before use.
+> **Cost.** In the default mode every model step calls the paid OpenAI API with **your own API key**, billed to your OpenAI account. A long article can need hundreds of calls. The app enforces call-count and input-size limits (see [Configuration](#configuration)), but these are not dollar limits. Set a monthly budget in your OpenAI account before use. If you list backup providers in `MODEL_ORDER`, their calls are billed to those accounts and count toward the same limits.
 >
-> **Confidentiality.** Article text, extracted claims and source passages are sent to the model provider you configure. Word comments, headers, footers, notes and tracked insertions are part of the extracted text, so they are sent too. When you build a corpus with discovery in the default mode, OpenAI's hosted web search receives search queries derived from your claims, and source websites receive your download requests. Do not process privileged, confidential, client or export-controlled material unless your professional obligations, your client's consent and the provider's terms permit it. See [DISCLAIMER.md](DISCLAIMER.md).
+> **Confidentiality.** Article text, extracted claims and source passages are sent to the model provider you configure, and to every backup provider you list in `MODEL_ORDER` when it is used. Word comments, headers, footers, notes and tracked insertions are part of the extracted text, so they are sent too. When you build a corpus with discovery in the default mode, OpenAI's hosted web search receives search queries derived from your claims, and source websites receive your download requests. Do not process privileged, confidential, client or export-controlled material unless your professional obligations, your client's consent and the provider's terms permit it. See [DISCLAIMER.md](DISCLAIMER.md).
 
 ## Requirements
 
@@ -26,7 +26,7 @@ What it does, in order:
   - **PostgreSQL 16** (other recent versions are untested),
   - **Python 3.10+** for DOCX/PDF import and DOCX/PDF/XLSX export (Markdown/text import and CSV export work without it).
 - An OpenAI API key: <https://platform.openai.com/api-keys>. Use is subject to the [OpenAI terms](https://openai.com/policies/) and pricing.
-- Network access to `api.openai.com` and to the source websites you want to acquire.
+- Network access to `api.openai.com` (and `api.anthropic.com` or `api.fireworks.ai` if you list them) and to the source websites you want to acquire.
 
 ## Install and start
 
@@ -92,7 +92,10 @@ All settings are environment variables, normally kept in `.env`. [.env.example](
 | Variable | Default | Purpose |
 |---|---|---|
 | `ORCHESTRATION_MODE` | `openai` | `openai` (direct API) or `n8n` (your own webhooks, see [extras/n8n](extras/n8n/README.md)) |
-| `OPENAI_API_KEY` | none | Required in `openai` mode; the server refuses to start without it |
+| `OPENAI_API_KEY` | none | Required in `openai` mode unless `MODEL_ORDER` leaves `openai` out; the server refuses to start without it |
+| `MODEL_ORDER` | `openai` | Providers to try, first to last: `openai`, `anthropic`, `fireworks`. See [Backup providers](#backup-providers) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | none, `claude-opus-5-6` | Needed when `MODEL_ORDER` lists `anthropic` |
+| `FIREWORKS_API_KEY`, `FIREWORKS_MODEL` | none, `accounts/fireworks/models/deepseek-v4p1-flash` | Needed when `MODEL_ORDER` lists `fireworks` |
 | `OPENAI_MODEL` | `gpt-5.4` | Default model |
 | `CLAIM_EXTRACTION_MODEL`, `VERIFICATION_MODEL`, `REVISION_MODEL` | `OPENAI_MODEL` | Per-role models |
 | `DISCOVERY_MODEL` | `gpt-5.4-mini` | Model used with OpenAI web search for source discovery |
@@ -114,6 +117,19 @@ All settings are environment variables, normally kept in `.env`. [.env.example](
 | `MIN_FREE_STORAGE_BYTES` | 512 MB | Refuse new work below this free space |
 | `N8N_DRAFT_WEBHOOK_URL`, `N8N_DISCOVERY_WEBHOOK_URL`, `N8N_WEBHOOK_AUTH_HEADER` | none | `n8n` mode only |
 | `SOURCE_CORPUS_URL` + `SOURCE_CORPUS_TOKEN` or `SOURCE_CORPUS_TOKEN_FILE` | none | Optional Get Files service (aliases `GET_FILES_URL`, `GET_FILES_TOKEN`, `GET_FILES_TOKEN_FILE`) |
+
+## Backup providers
+
+With `MODEL_ORDER=openai,anthropic,fireworks`, each model call goes to OpenAI first. If that fails (usage limit, rejected key, outage, timeout, or no usable reply) the same request goes to Anthropic, then to Fireworks. To change the order or use one provider only, change this one line and restart, for example `MODEL_ORDER=anthropic`.
+
+- A key in the environment does nothing on its own. Only providers named in `MODEL_ORDER` receive your text. Check each provider's data terms before you list it: `claude-opus-5-6`, for example, is not available to accounts with zero data retention.
+- A provider that fails is tried last for five minutes. Every attempt counts toward the call and byte limits.
+- Fireworks has no web search, so discovery uses only OpenAI and Anthropic. With `MODEL_ORDER=fireworks`, direct discovery is off.
+- **You can see which model answered.** The run's `model_name` lists the first model and its backups. `provider_response_id` starts with `anthropic:` or `fireworks:` when that provider answered. The readiness panel and the server log show the last switch.
+- Different models judge differently. When a backup answered some claims, one run mixes models, so read those verdicts with that in mind.
+- If every provider fails, the operation stops as described under [Failure reporting](#failure-reporting).
+
+These calls are tested against simulated replies, not the live Anthropic and Fireworks services.
 
 ## Optional: Get Files / Source Corpus integration
 

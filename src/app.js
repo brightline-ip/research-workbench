@@ -1,3 +1,4 @@
+import { modelLabel } from './model-chain.js';
 import { isPermanentProviderFailure } from './safety.js';
 import { OWNER_DECISIONS } from './revision-policy.js';
 
@@ -132,7 +133,7 @@ export function createHandler(repository, orchestrator, sourceServices = {}) {
       if (match && req.method === 'POST' && match[2] === 'assertions') {
         const body = await readJson(req);
         if (!body.article_version_id) return send(res, 400, { error: 'article_version_id is required' });
-        const result = await repository.extractAssertions(match[1], body.article_version_id, orchestrator, process.env.CLAIM_EXTRACTION_MODEL || process.env.OPENAI_MODEL || null,body.scope||{});
+        const result = await repository.extractAssertions(match[1], body.article_version_id, orchestrator, modelLabel(sourceServices.config||{},sourceServices.config?.claimExtractionModel||process.env.CLAIM_EXTRACTION_MODEL||process.env.OPENAI_MODEL||null),body.scope||{});
         return result ? send(res, 201, result) : send(res, 404, { error: 'article version not found' });
       }
       if(match&&req.method==='POST'&&match[2]==='assertions-review'){
@@ -163,7 +164,7 @@ export function createHandler(repository, orchestrator, sourceServices = {}) {
         const body=await readJson(req);if(!body.article_version_id||!body.verification_run_id)return send(res,400,{error:'article_version_id and verification_run_id are required'});
         const decisions=body.claim_decisions??[];
         if(!Array.isArray(decisions)||decisions.length>500||decisions.some(d=>!UUID.test(String(d?.assertion_id))||!OWNER_DECISIONS.includes(d?.decision)))return send(res,400,{error:'claim_decisions must list assertion_id and a decision of NEEDS_EVIDENCE or REMOVE'});
-        const result=await repository.reviseArticle(match[1],body.article_version_id,body.verification_run_id,body.instruction||'Address every actionable finding while preserving the draft. Mark issues that still need evidence or review.',orchestrator,process.env.REVISION_MODEL||process.env.OPENAI_MODEL||null,decisions);return result?send(res,201,result):send(res,404,{error:'revision context not found'});
+        const result=await repository.reviseArticle(match[1],body.article_version_id,body.verification_run_id,body.instruction||'Address every actionable finding while preserving the draft. Mark issues that still need evidence or review.',orchestrator,modelLabel(sourceServices.config||{},sourceServices.config?.revisionModel||process.env.REVISION_MODEL||process.env.OPENAI_MODEL||null),decisions);return result?send(res,201,result):send(res,404,{error:'revision context not found'});
       }
       if(match&&req.method==='POST'&&match[2]==='author-claims'){
         const body=await readJson(req);const ids=body.assertion_ids;
