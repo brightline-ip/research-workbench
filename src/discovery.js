@@ -96,7 +96,7 @@ export class DiscoveryService {
   async externalCandidates(assertions,policy={}) {
     // Direct provider web search is used only when no discovery gateway is configured.
     if (!this.gatewayUrl && this.modelChain?.order.some(provider=>provider!=='fireworks')) return this.modelChain.run({openai:()=>this.openaiCandidates(assertions,policy),anthropic:()=>this.anthropicCandidates(assertions,policy)});
-    if (!this.gatewayUrl) throw Object.assign(new Error('Autonomous discovery is not configured'),{statusCode:503,publicMessage:'Autonomous discovery is not configured. Set OPENAI_API_KEY, or list anthropic in MODEL_ORDER (direct mode), or N8N_DISCOVERY_WEBHOOK_URL and N8N_WEBHOOK_AUTH_HEADER.'});
+    if (!this.gatewayUrl) throw Object.assign(new Error('Autonomous discovery is not configured'),{statusCode:503,publicMessage:'Autonomous discovery is not configured. List openai or anthropic in MODEL_ORDER with its API key (OPENAI_API_KEY in the default direct mode), or N8N_DISCOVERY_WEBHOOK_URL and N8N_WEBHOOK_AUTH_HEADER.'});
     if (!this.authHeader) throw new Error('N8N_WEBHOOK_AUTH_HEADER is not configured');
     const body = await fetchJson(this.fetchImpl,this.gatewayUrl, { method:'POST',headers:{'content-type':'application/json',authorization:this.authHeader},body:JSON.stringify(this.discoveryRequest(assertions,policy)) });
     if (body.error) throw new Error('Discovery gateway returned a controlled error.');

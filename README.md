@@ -25,7 +25,7 @@ What it does, in order:
   - **Node.js 22.9 or later** (24 recommended),
   - **PostgreSQL 16** (other recent versions are untested),
   - **Python 3.10+** for DOCX/PDF import and DOCX/PDF/XLSX export (Markdown/text import and CSV export work without it).
-- An OpenAI API key: <https://platform.openai.com/api-keys>. Use is subject to the [OpenAI terms](https://openai.com/policies/) and pricing.
+- An OpenAI API key (not needed if `MODEL_ORDER` leaves OpenAI out): <https://platform.openai.com/api-keys>. Use is subject to the [OpenAI terms](https://openai.com/policies/) and pricing.
 - Network access to `api.openai.com` (and `api.anthropic.com` or `api.fireworks.ai` if you list them) and to the source websites you want to acquire.
 
 ## Install and start
@@ -123,9 +123,11 @@ All settings are environment variables, normally kept in `.env`. [.env.example](
 With `MODEL_ORDER=openai,anthropic,fireworks`, each model call goes to OpenAI first. If that fails (usage limit, rejected key, outage, timeout, or no usable reply) the same request goes to Anthropic, then to Fireworks. To change the order or use one provider only, change this one line and restart, for example `MODEL_ORDER=anthropic`.
 
 - A key in the environment does nothing on its own. Only providers named in `MODEL_ORDER` receive your text. Check each provider's data terms before you list it: `claude-opus-5-6`, for example, is not available to accounts with zero data retention.
-- A provider that fails is tried last for five minutes. Every attempt counts toward the call and byte limits.
+- `MODEL_ORDER` applies to `openai` mode. In `n8n` mode your gateway chooses the model.
+- After an outage, limit or rejected key, a provider is tried last for five minutes. A reply that is unusable, or a request it refuses, counts only after three in a row. Every attempt counts toward the call and byte limits.
 - Fireworks has no web search, so discovery uses only OpenAI and Anthropic. With `MODEL_ORDER=fireworks`, direct discovery is off.
-- **You can see which model answered.** The run's `model_name` lists the first model and its backups. `provider_response_id` starts with `anthropic:` or `fireworks:` when that provider answered. The readiness panel and the server log show the last switch.
+- A reply that is valid JSON but breaks one of the app's own rules does not move to a backup. It is handled as before.
+- **You can see which model answered** for claim extraction, verification, Fix draft and adversarial review. The run's `model_name` lists the first model and its backups. `provider_response_id` starts with `anthropic:` or `fireworks:` when that provider answered. Drafts and source classifications do not store it. The server log shows every switch, and the readiness panel shows the last one.
 - Different models judge differently. When a backup answered some claims, one run mixes models, so read those verdicts with that in mind.
 - If every provider fails, the operation stops as described under [Failure reporting](#failure-reporting).
 

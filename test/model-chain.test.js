@@ -17,6 +17,12 @@ const good = {
   anthropic: value => ({ id: 'msg_1', stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(value) }] }),
   fireworks: value => ({ id: 'fw_1', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }] }),
 };
+const events = list => new Response(list.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''));
+// Turns a whole reply into the stream the provider would send.
+const streamed = {
+  anthropic: r => events([{ type: 'message_start', message: { id: r.id } }, ...r.content.flatMap((block, index) => [{ type: 'content_block_start', index, content_block: { type: block.type, text: '' } }, ...(block.type === 'text' ? [block.text.slice(0, 5), block.text.slice(5)].map(text => ({ type: 'content_block_delta', index, delta: { type: 'text_delta', text } })) : [])]), { type: 'message_delta', delta: { stop_reason: r.stop_reason } }, { type: 'message_stop' }]),
+  fireworks: r => events([...r.choices[0].message.content.match(/[^]{1,9}/g).map(content => ({ id: r.id, choices: [{ delta: { content } }] })), { id: r.id, choices: [{ delta: {}, finish_reason: r.choices[0].finish_reason }] }]),
+};
 // replies: provider -> HTTP status to fail with, or a body, or a list of either. Missing means a good answer.
 function network(value, replies = {}) {
   const calls = [];
@@ -26,7 +32,8 @@ function network(value, replies = {}) {
     let reply = replies[provider];
     if (Array.isArray(reply)) reply = reply.shift();
     if (typeof reply === 'number') return Response.json({ error: { type: 'some_error' } }, { status: reply });
-    return Response.json(reply || good[provider](value));
+    reply ||= good[provider](value);
+    return calls.at(-1).body.stream ? streamed[provider](reply) : Response.json(reply);
   };
   return { calls, fetchImpl, order: () => calls.map(c => c.provider) };
 }
@@ -100,7 +107,7 @@ test('a failed provider rests for five minutes, a single unusable reply does not
 test('when all fail the error names them, and a temporary failure is not reported as permanent', async () => {
   const net = network(draft, { openai: 401, anthropic: 529, fireworks: 401 });
   await assert.rejects(askDraft(orchestrate(all, net)), error => {
-    assert.match(error.providerReason, /^HTTP 529.*from Anthropic; OpenAI and Fireworks also failed$/);
+    assert.match(error.providerReason, /^HTTP 529: some_error from Anthropic; also failed: OpenAI \(HTTP 401: some_error\), Fireworks \(HTTP 401: some_error\)$/);
     assert.equal(isPermanentProviderFailure(error.providerReason), false);
     return true;
   });
@@ -148,4 +155,33 @@ test('the stored model name and the readiness panel show the order and the last 
 test('schema limits become words for Anthropic, and property names are kept', () => {
   assert.deepEqual(schemaForAnthropic({ type: 'object', properties: { minimum: { type: 'number', minimum: 0, maximum: 1 } } }),
     { type: 'object', properties: { minimum: { type: 'number', description: 'minimum 0, maximum 1' } } });
+});
+
+test('a bad key is reported ahead of one unusable backup reply', async () => {
+  const net = network(draft, { openai: 401, anthropic: { stop_reason: 'refusal', content: [] } });
+  await assert.rejects(askDraft(orchestrate({ ...env, MODEL_ORDER: 'openai,anthropic' }, net)), error => /^HTTP 401.*from OpenAI; also failed: Anthropic \(the model refused/.test(error.providerReason) && isPermanentProviderFailure(error.providerReason));
+  assert.equal(isPermanentProviderFailure('incomplete reply: max_tokens'), true);
+});
+
+test('a provider that refuses every request is rested after three', async () => {
+  const net = network(draft, { openai: 400 }), o = orchestrate(all, net);
+  for (let i = 0; i < 5; i++) await askDraft(o);
+  assert.equal(net.order().filter(p => p === 'openai').length, 3);
+});
+
+test('a late success from before a failure does not end the rest', async () => {
+  let clock = 1000, finish;
+  const chain = createModelChain(loadConfig(all), { ...quiet, now: () => clock });
+  const slow = chain.run({ openai: () => new Promise(resolve => { finish = resolve; }) });
+  clock++;
+  await chain.run({ openai: async () => { throw Object.assign(new Error('x'), { providerReason: 'HTTP 429' }); }, anthropic: async () => 'a' });
+  finish('late'); await slow;
+  assert.equal(await chain.run({ openai: async () => 'o', anthropic: async () => 'a' }), 'a');
+});
+
+test('a stream that breaks off or reports an error moves on', async () => {
+  const cut = async (url, options) => HOSTS[new URL(url).host] === 'anthropic' ? events([{ type: 'message_start', message: { id: 'm' } }, { type: 'error', error: { type: 'overloaded_error', message: 'private' } }]) : network(draft).fetchImpl(url, options);
+  const config = loadConfig({ ...env, MODEL_ORDER: 'anthropic,openai' }), chain = createModelChain(config, quiet);
+  assert.deepEqual(await createOrchestrator(config, cut, chain).draft({ topic: 'T', instruction: 'I' }), draft);
+  assert.equal(chain.lastSwitch().reason, 'stream error: overloaded_error');
 });
