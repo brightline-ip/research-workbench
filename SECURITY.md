@@ -19,7 +19,7 @@ the version, your configuration (without secret values), steps to reproduce and 
   127.0.0.1 by default and refuses a non-loopback address unless `ALLOW_NONLOOPBACK_BIND=1`; Docker Compose
   publishes the port on 127.0.0.1 only. Exposing the port to a network is unsupported.
 - **The PostgreSQL server and the storage folder.** Their contents are not encrypted by the tool.
-- **The configured model provider (OpenAI, or your n8n gateway)** receives article text, claims and source
+- **The configured model provider (OpenAI, or your n8n gateway) and any backup listed in `MODEL_ORDER` (Anthropic, Fireworks)** receives article text, claims and source
   passages. Model output is treated as untrusted data: it is schema-validated, quotations must match stored
   source text verbatim (which shows the quote exists, not that it supports the claim), and it is never executed.
   Requests mark document and source text as untrusted data and tell the model not to follow instructions in it.
@@ -48,7 +48,7 @@ All projects, sources, reports and usage counters stay in your PostgreSQL databa
 tool makes outbound requests only to the model provider you configure, to source websites during
 acquisition and discovery, and, if you configure it, to a Get Files service. It sends no telemetry. Discovery in
 direct OpenAI mode uses OpenAI's hosted web search, so OpenAI and the search services it uses receive queries derived
-from your claims.
+from your claims. The same applies to Anthropic's web search when `MODEL_ORDER` lists `anthropic`.
 
 ## Known limitations
 

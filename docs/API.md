@@ -207,7 +207,7 @@ before/after values.
 `200` with the planned query count and runtime estimate, without calling a model.
 
 `POST /api/projects/{id}/discover` `[Idempotency-Key]` with `{"article_version_id": "...", "policy": {"mode": "AUTHOR_CORPUS", "max_external_queries": 40, "excluded_source_urls": []}}`
-searches the local warehouse first, then the web (OpenAI web search, or the n8n discovery gateway), acquires
+searches the local warehouse first, then the web (OpenAI web search, Anthropic web search if `MODEL_ORDER` lists it, or the n8n discovery gateway), acquires
 candidates and seals a corpus snapshot. Returns `201` `{"run": {...}, "snapshot": {...}, "source_failures": [...]}`.
 `source_failures` lists each candidate not used, with `candidate_url` (`null` if the address failed screening),
 `candidate_title`, `disposition` (`ACQUISITION_FAILED` or `HUMAN_REVIEW`), a fixed-wording `reason` and

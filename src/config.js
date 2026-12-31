@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseModelOrder } from './model-chain.js';
 import { DEFAULT_TRUSTED_HOSTS, parseTrustedHosts } from './discovery-urls.js';
 
 const installRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,6 +21,12 @@ export function loadConfig(env = process.env) {
       password: env.PGPASSWORD,
     },
     orchestrationMode: (env.ORCHESTRATION_MODE || 'openai').trim().toLowerCase(),
+    // Providers to try, first to last, in openai (direct API) mode. Only listed providers are ever used.
+    modelOrder: parseModelOrder(env.MODEL_ORDER),
+    anthropicApiKey: env.ANTHROPIC_API_KEY || null,
+    anthropicModel: env.ANTHROPIC_MODEL || 'claude-opus-5-6',
+    fireworksApiKey: env.FIREWORKS_API_KEY || null,
+    fireworksModel: env.FIREWORKS_MODEL || 'accounts/fireworks/models/deepseek-v4p1-flash',
     openaiApiKey: env.OPENAI_API_KEY,
     openaiModel: env.OPENAI_MODEL || 'gpt-5.4',
     claimExtractionModel: env.CLAIM_EXTRACTION_MODEL || env.OPENAI_MODEL || 'gpt-5.4',

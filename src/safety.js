@@ -44,7 +44,8 @@ const ADAPTER_REASONS = new Set(['adapter busy; retry later', 'adapter error', '
 const knownAdapterReason = (value) => typeof value === 'string' && (ADAPTER_REASONS.has(value));
 // 4xx (except timeout and rate limit) and login or model rejections stay wrong until someone fixes the setup.
 export function isPermanentProviderFailure(reason) {
-  return /^HTTP 4(?!08|29)\d\d\b/.test(reason || '') || /login rejected|model not supported|Model is not allowed|Discovery is disabled|credit_balance_exhausted|insufficient_quota/.test(reason || '');
+  reason = String(reason || '').split('; also failed: ')[0]; // backups are listed for information only
+  return /^HTTP 4(?!08|29)\d\d\b/.test(reason) || /login rejected|model not supported|Model is not allowed|Discovery is disabled|credit_balance_exhausted|insufficient_quota|enforced_spend_limit_reached|incomplete reply: (max_tokens|length)/.test(reason);
 }
 export function providerFailureReason(error, timeoutMs) {
   if (error?.providerReason) return error.providerReason;
@@ -60,17 +61,31 @@ async function rejectionReason(response) {
   try {
     const body = JSON.parse((await readBounded(response, 4096)).toString('utf8'));
     if (knownAdapterReason(body?.error)) detail = `: ${body.error}`;
-    else if (/^[a-z][a-z0-9_]{2,60}$/.test(body?.error?.code || body?.error?.type || '')) detail = `: ${body.error.code || body.error.type}`; // a provider's error code, never its message
+    else {
+      const code = body?.error?.details?.error_code || body?.error?.code || body?.error?.type || '';
+      if (/^[a-z][a-z0-9_]{2,60}$/.test(code)) detail = `: ${code}`;
+    } // a provider's error code, never its message
   } catch { /* the body is not needed to report the status */ }
   return `HTTP ${response.status}${detail}`;
 }
 
-export async function fetchJson(fetchImpl, url, options, timeoutMs = 310000) {
+// Reads a server-sent event stream and hands each JSON event to onEvent. Same limits and error rules as fetchJson.
+export async function fetchEvents(fetchImpl, url, options, onEvent, timeoutMs = 900000) {
+  const events = async response => {
+    for (const line of (await readBounded(response)).toString('utf8').split(/\r?\n/)) {
+      const data = line.startsWith('data:') ? line.slice(5).trim() : '';
+      if (data && data !== '[DONE]') onEvent(JSON.parse(data));
+    }
+  };
+  return fetchJson(fetchImpl, url, options, timeoutMs, events);
+}
+
+export async function fetchJson(fetchImpl, url, options, timeoutMs = 310000, read = async response => JSON.parse((await readBounded(response)).toString('utf8'))) {
   let response;
   try {
     response = await fetchImpl(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw Object.assign(new Error('Provider rejected the request.'), { providerReason: await rejectionReason(response) });
-    return JSON.parse((await readBounded(response)).toString('utf8'));
+    return await read(response);
   } catch(error) {
     if(error.publicMessage&&error.statusCode)throw error;
     // Provider payloads, URLs, and raw exception details may contain private text.

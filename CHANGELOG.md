@@ -22,6 +22,9 @@
 
 ## Unreleased
 
+- Optional backup AI providers: `MODEL_ORDER` lists OpenAI, Anthropic and Fireworks in the order to try. The default is OpenAI only,
+  as before. Anthropic can also do web discovery. Claim checks and reviews record which provider answered.
+
 - Security review fixes: discovered URLs lose query strings/fragments unless the host is trusted, with an
   optional hold-for-review mode; optional `WORKBENCH_TOKEN` access token; private temporary directories for
   article import and report export; read-only container filesystem and database limits; encoding-aware DOCX
